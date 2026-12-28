@@ -6,32 +6,36 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <title>Tageslinie</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css">
 <style>
 :root{color-scheme:light;--bg:#edf2f2;--card:#fff;--ink:#102a3c;--soft:#546b79;--line:#cbd8da;--brick:#a83f31;--patina:#23796f}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0d1d29;--card:#162b3a;--ink:#e8f0f2;--soft:#9db2bd;--line:#2b4556;--brick:#f07d68;--patina:#5cc4b5}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif}
-main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:24px}
-@media(min-width:800px){main{grid-template-columns:1fr 1fr}#map{position:sticky;top:16px;height:calc(100vh - 32px)!important}}
+#map{position:fixed!important;inset:0}
+#panel{position:fixed;top:0;bottom:0;left:0;width:410px;overflow:auto;background:var(--bg);padding:0 14px 24px;box-shadow:0 0 18px #0004;z-index:2}
+#grip{display:none}
+@media(orientation:portrait){#panel{top:auto;right:0;width:auto;height:45dvh;border-radius:18px 18px 0 0}
+#grip{display:block;position:sticky;top:0;z-index:3;width:100%;height:30px;border:0;background:var(--bg);touch-action:none;cursor:grab}
+#grip:after{content:"";display:block;width:48px;height:5px;border-radius:3px;background:var(--soft);margin:auto}}
+#me{position:fixed;right:10px;top:10px;z-index:2;box-shadow:0 2px 8px #0005}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px}
+.fix .card{border-color:var(--brick);border-width:2px}
+.handle{cursor:grab;touch-action:none;font-size:1.4rem;float:right;padding:0 6px}
+.way{margin:4px 0 8px 12px;padding:4px 0 4px 14px;border-left:6px solid var(--soft);color:var(--soft)}
+.way.walk{border-left:6px dotted var(--patina)}
+.opt{display:block;width:100%;text-align:left;margin-top:4px}.opt.on{border:2px solid var(--patina)}
+.pin{width:28px;height:28px;border-radius:50%;background:#fff;color:#102a3c;border:4px solid #102a3c;font:700 13px/20px Barlow,sans-serif;text-align:center;cursor:pointer}
+.pin.hit{border-color:#a83f31}
+.dot{width:18px;height:18px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 7px #1a73e844}
 h1{font:700 2rem 'Barlow Semi Condensed',sans-serif;margin:0 0 8px}
 input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 10px;min-width:0}
 button{cursor:pointer}
 :focus-visible{outline:3px solid var(--patina)}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
 .grow{flex:1}
-#map{height:340px;border-radius:10px;z-index:0}
 ol{list-style:none;padding:0;margin:20px 0}
-.stop,.leg{display:grid;grid-template-columns:52px 24px 1fr;gap:8px}
-.time{font:700 1.15rem 'Barlow Semi Condensed',sans-serif;text-align:right;font-variant-numeric:tabular-nums}
-.rail{position:relative}
-.rail:before{content:"";position:absolute;left:8px;top:0;bottom:0;width:8px;background:var(--c,var(--ink))}
-.stop .rail:after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:var(--card);border:5px solid var(--ink)}
-.stop.fix .rail:after{border-color:var(--brick);border-radius:5px}
-.walk .rail:before{background:repeating-linear-gradient(var(--patina) 0 6px,transparent 6px 11px)}
 .name{font-weight:700;font-size:1.15rem}
-.stop>div:last-child{padding-bottom:10px}
-.leg>div:last-child{padding:6px 0 14px;color:var(--soft)}
 .tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;font-size:.85rem;align-items:center}
 .tools>*{padding:3px 8px}
 .tools input[type=number]{width:64px}
@@ -42,21 +46,23 @@ footer{font-size:.8rem;color:var(--soft)}a{color:inherit}
 </style>
 </head>
 <body>
-<main>
-<section>
+<div id="map"></div>
+<button id="me">Mein Standort</button>
+<section id="panel">
+  <button id="grip" aria-label="Timeline hoch- oder runterziehen"></button>
   <h1>Tageslinie</h1>
+  <div id="next" class="ok" aria-live="polite"></div>
   <div class="row"><select id="plans" class="grow" aria-label="Gespeicherte Tage"></select><button id="new">Neuer Tag</button><button id="del">Löschen</button></div>
   <div class="row"><input id="title" class="grow" aria-label="Name des Tages"></div>
   <div class="row"><input id="date" type="date" aria-label="Datum"><label>ab <input id="start" type="time"></label><button id="reload">Zeiten neu laden</button><button id="share">Link teilen</button></div>
-  <ol id="line"></ol>
-  <div class="row"><input id="q" class="grow" placeholder="Ort, Haltestelle oder Adresse"><button id="search">Suchen</button></div>
+  <div class="row"><input id="q" class="grow" placeholder="Adresse, Ort oder z. B. McDonald’s"><button id="search">Suchen</button></div>
   <div id="hits" aria-live="polite"></div>
   <div class="row"><select id="classics" class="grow" aria-label="Klassiker hinzufügen"></select></div>
-  <footer>Fahrplandaten: <a href="https://transitous.org/sources/">Transitous</a>. Karte: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Ohne Gewähr, vor der Abfahrt bitte prüfen.<br><span id="contact"></span></footer>
+  <ol id="line"></ol>
+  <footer>Fahrplandaten: <a href="https://transitous.org/sources/">Transitous</a>. Karte: <a href="https://openfreemap.org">OpenFreeMap</a>, © OpenMapTiles, © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Ohne Gewähr, vor der Abfahrt bitte prüfen.<br><span id="contact"></span></footer>
 </section>
-<div id="map"></div>
-</main>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
 <script>
 // HIER deine Kontaktadresse eintragen (verlangt Transitous):
 const KONTAKT = "deine-mail@example.com";
@@ -64,7 +70,7 @@ const API = "https://api.transitous.org/api/";
 const P = [["Hamburg Hbf",53.5528,10.0067],["Harburg Bahnhof",53.456,9.9917],["Baumwall",53.5443,9.9815],["Elbphilharmonie",53.5413,9.9841],["Speicherstadt",53.5437,9.9945],["Landungsbrücken",53.5459,9.9683],["Alter Elbtunnel",53.5458,9.9665],["Fischmarkt",53.5448,9.951],["Altonaer Balkon",53.5455,9.9362],["Övelgönne",53.5446,9.918],["Bahnhof Altona",53.5525,9.9353],["Planten un Blomen (Parksee)",53.561,9.982],["Jungfernstieg",53.5532,9.9927],["Rathaus",53.5503,9.992],["Michel",53.5484,9.9787],["Schanzenviertel",53.5627,9.963],["Stadtpark",53.597,10.022]];
 const $ = id => document.getElementById(id);
 const esc = s => String(s??"").replace(/[&<>"']/g, c => "&#"+c.charCodeAt(0)+";");
-const stop = ([n,lat,lon], stay=20) => ({n,lat,lon,stay,fix:"",walk:false});
+const stop = ([n,lat,lon], stay=20) => ({n,lat,lon,stay,fix:"",mode:"transit"});
 const today = () => new Date().toLocaleDateString("sv");
 const blank = () => ({title:"Neuer Tag",date:today(),start:"18:00",stops:[]});
 const example = () => {
@@ -89,13 +95,31 @@ if (!plans.length) plans = [example()];
 const plan = () => plans[cur];
 const save = () => { try { localStorage.setItem("tageslinie", JSON.stringify(plans)); } catch {} };
 
-const map = window.L && L.map("map").setView([53.55,9.98],13);
-let layer;
-if (map) {
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(map);
-  layer = L.layerGroup().addTo(map);
+let map, ready=false, lines=[], marks=[], hitMarks=[], me, meMark, open=-1, times=[];
+try {
+  map = new maplibregl.Map({container:"map",style:"https://tiles.openfreemap.org/styles/liberty",center:[9.98,53.55],zoom:12.5});
+  map.on("load",() => {
+    map.addSource("r",{type:"geojson",data:{type:"FeatureCollection",features:[]}});
+    const layer = (id,filter,paint) => map.addLayer({id,type:"line",source:"r",filter,paint});
+    layer("ride",["!=",["get","m"],"WALK"],{"line-color":["case",["==",["get","m"],"CAR"],"#5b4bb7","#a83f31"],"line-width":5});
+    layer("foot",["==",["get","m"],"WALK"],{"line-color":"#23796f","line-width":5,"line-dasharray":[1,1.5]});
+    ready=true; draw();
+  });
+} catch {}
+function draw(){ if (ready) map.getSource("r").setData({type:"FeatureCollection",features:lines}); }
+function pin(text,lat,lon,cls,click){
+  if (!map) return;
+  const el = document.createElement("button");
+  el.className = "pin "+cls; el.textContent = text; el.onclick = click;
+  return new maplibregl.Marker({element:el}).setLngLat([lon,lat]).addTo(map);
 }
-
+const pad = () => innerHeight>innerWidth ? {top:60,left:30,right:30,bottom:$("panel").offsetHeight+20} : {top:60,bottom:40,right:40,left:450};
+function fit(pts){
+  if (!map || !pts.length) return;
+  const b = new maplibregl.LngLatBounds();
+  pts.forEach(p => b.extend([p.lon,p.lat]));
+  map.fitBounds(b,{padding:pad(),maxZoom:15});
+}
 const at = t => new Date(`${plan().date}T${t || "12:00"}`);
 const hm = d => d.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
 const mins = (a,b) => Math.round((b-a)/60000);
@@ -113,24 +137,26 @@ function estimate(a,b,dep){
   return {startTime:dep,endTime:plus(dep,m),guess:true,legs:[{mode:"WALK",duration:m*60}]};
 }
 async function route(a,b,dep){
-  const q = new URLSearchParams({fromPlace:`${a.lat},${a.lon}`,toPlace:`${b.lat},${b.lon}`,time:dep.toISOString(),directModes:"WALK",transitModes:"REGIONAL_RAIL,SUBURBAN,SUBWAY,TRAM,BUS,FERRY"});
-  const key = q.toString()+b.walk;
+  const mode = b.mode || (b.walk ? "walk" : "transit");
+  const q = new URLSearchParams({fromPlace:`${a.lat},${a.lon}`,toPlace:`${b.lat},${b.lon}`,time:dep.toISOString(),directModes:mode==="car"?"CAR":"WALK",transitModes:mode==="transit"?"REGIONAL_RAIL,SUBURBAN,SUBWAY,TRAM,BUS,FERRY":"",maxDirectTime:mode==="transit"?3600:14400,numItineraries:5});
+  const key = q.toString();
   if (cache[key]) return cache[key];
   try {
-    const r = await fetch(API+"v6/plan?"+q, {signal:AbortSignal.timeout(20000)});
+    const r = await fetch(API+"v6/plan?"+q,{signal:AbortSignal.timeout(20000)});
     if (!r.ok) throw 0;
     const d = await r.json();
-    const list = b.walk ? (d.direct||[]) : [...(d.direct||[]), ...(d.itineraries||[])];
-    const best = list.sort((x,y) => new Date(x.endTime)-new Date(y.endTime))[0];
-    if (!best) return estimate(a,b,dep);
-    return cache[key] = best;
-  } catch { return estimate(a,b,dep); }
+    const list = [...(d.direct||[]), ...(mode==="transit" ? d.itineraries||[] : [])];
+    if (list.length) return cache[key] = list.sort((x,y) => new Date(x.startTime)-new Date(y.startTime));
+  } catch {}
+  const g = estimate(a,b,dep);
+  if (mode==="car") { g.endTime = plus(dep,Math.ceil((g.endTime-dep)/300000)+5); g.legs=[{mode:"CAR",duration:(g.endTime-dep)/1000}]; }
+  return [g];
 }
 
 function legHtml(it){
   const parts = it.legs.map(l => {
     const m = Math.round(l.duration/60);
-    if (l.mode === "WALK") return `<div>${m} min zu Fuß</div>`;
+    if (l.mode === "WALK" || l.mode === "CAR") return `<div>${m} min ${l.mode==="CAR"?"mit dem Auto":"zu Fuß"}</div>`;
     const bg = /^[0-9a-f]{6}$/i.test(l.routeColor) ? l.routeColor : "102a3c";
     const fg = /^[0-9a-f]{6}$/i.test(l.routeTextColor) ? l.routeTextColor : "ffffff";
     const late = mins(new Date(l.scheduledStartTime), new Date(l.startTime));
@@ -140,79 +166,127 @@ function legHtml(it){
 }
 
 async function render(){
-  const me = ++run, p = plan();
+  const my = ++run, p = plan();
   save();
   $("plans").innerHTML = plans.map((x,i) => `<option value="${i}" ${i===cur?"selected":""}>${esc(x.title)}</option>`).join("");
   $("title").value = p.title; $("date").value = p.date; $("start").value = p.start;
   const line = $("line");
-  line.innerHTML = p.stops.length ? "<li>Lade Verbindungen …</li>" : "<li>Noch keine Stationen. Such unten deinen ersten Ort oder wähl einen Klassiker.</li>";
-  if (layer) layer.clearLayers();
-  let t = at(p.start), html = "", bounds = [];
+  if (!p.stops.length) line.innerHTML = "<li>Noch keine Stationen. Such deinen ersten Ort oder wähl einen Klassiker.</li>";
+  let t = at(p.start), html = "", segs = [], ends = [];
   for (let i=0; i<p.stops.length; i++) {
     const s = p.stops[i];
+    let way = "";
     if (i) {
-      const it = await route(p.stops[i-1], s, t);
-      if (me !== run) return;
-      const transit = it.legs.some(l => l.mode !== "WALK");
-      html += `<li class="leg ${transit?"":"walk"}"><span></span><span class="rail" style="--c:var(--soft)"></span><div>${legHtml(it)}<div class="tools"><label><input type="checkbox" data-a="walk" data-i="${i}" ${s.walk?"checked":""}> nur laufen</label></div></div></li>`;
+      const list = await route(p.stops[i-1],s,t);
+      if (my !== run) return;
+      const it = list.find(o => o.startTime===s.pick) || [...list].sort((x,y) => new Date(x.endTime)-new Date(y.endTime))[0];
+      const mode = s.mode || (s.walk ? "walk" : "transit");
+      const alts = open===i ? list.map(o => {
+        const names = o.legs.filter(l => l.mode!=="WALK").map(l => l.displayName||l.routeShortName||l.mode).join(", ") || "zu Fuß";
+        return `<button class="opt ${o===it?"on":""}" data-a="pick" data-i="${i}" data-v="${esc(String(o.startTime))}">${hm(new Date(o.startTime))} bis ${hm(new Date(o.endTime))}: ${esc(names)}</button>`;
+      }).join("") : "";
+      way = `<div class="way ${it.legs.every(l => l.mode==="WALK")?"walk":""}">${legHtml(it)}<div class="tools"><select data-a="mode" data-i="${i}" aria-label="Verkehrsmittel">${[["transit","Öffis"],["walk","Zu Fuß"],["car","Auto"]].map(([v,n]) => `<option value="${v}" ${v===mode?"selected":""}>${n}</option>`).join("")}</select>${mode==="transit"?`<button data-a="alt" data-i="${i}">${open===i?"Abfahrten ausblenden":"Andere Abfahrten"}</button>`:""}</div>${alts}</div>`;
       it.legs.forEach(l => {
         const g = l.legGeometry;
-        const pts = g ? decode(g.points,g.precision) : [[p.stops[i-1].lat,p.stops[i-1].lon],[s.lat,s.lon]];
-        if (layer) L.polyline(pts,{color:l.mode==="WALK"?"#23796f":"#a83f31",weight:5,dashArray:l.mode==="WALK"?"4 9":null}).addTo(layer);
+        const c = g ? decode(g.points,g.precision).map(([a,b]) => [b,a]) : [[p.stops[i-1].lon,p.stops[i-1].lat],[s.lon,s.lat]];
+        segs.push({type:"Feature",properties:{m:l.mode},geometry:{type:"LineString",coordinates:c}});
       });
       t = new Date(it.endTime);
     }
     const arrive = t;
     let note = "";
     if (s.fix) {
-      const buf = mins(arrive, at(s.fix));
-      note = buf >= 0 ? `<div class="ok">Fest um ${esc(s.fix)}, ${buf} min Puffer</div>` : `<div class="bad">${-buf} min zu spät für ${esc(s.fix)}</div>`;
-      if (buf > 0) t = at(s.fix);
+      const buf = mins(arrive,at(s.fix));
+      note = buf>=0 ? `<div class="ok">Fest um ${esc(s.fix)}, ${buf} min Puffer</div>` : `<div class="bad">${-buf} min zu spät für ${esc(s.fix)}</div>`;
+      if (buf>0) t = at(s.fix);
     }
-    t = plus(t, s.stay);
-    html += `<li class="stop ${s.fix?"fix":""}"><span class="time">${hm(arrive)}</span><span class="rail"></span><div><div class="name">${esc(s.n)}</div>${note}<div class="tools">
+    t = plus(t,+s.stay||0);
+    ends.push(t);
+    html += `<li class="${s.fix?"fix":""}">${way}<div class="card"><span class="handle" title="Ziehen zum Verschieben">≡</span><div class="name">${i+1}. ${esc(s.n)}</div><div>${hm(arrive)} bis ${hm(t)}</div>${note}<div class="tools">
 <label>Dauer <input type="number" min="0" step="5" value="${+s.stay||0}" data-a="stay" data-i="${i}"> min</label>
 <label>feste Zeit <input type="time" value="${esc(s.fix)}" data-a="fix" data-i="${i}"></label>
-<button data-a="up" data-i="${i}" aria-label="Nach oben">↑</button><button data-a="down" data-i="${i}" aria-label="Nach unten">↓</button><button data-a="rm" data-i="${i}">Entfernen</button></div></div></li>`;
-    bounds.push([s.lat,s.lon]);
-    if (layer) L.circleMarker([s.lat,s.lon],{radius:11,color:"#102a3c",weight:4,fillColor:"#fff",fillOpacity:1}).bindTooltip(`${i+1}. ${esc(s.n)}`).addTo(layer);
+<button data-a="rm" data-i="${i}">Entfernen</button></div></div></li>`;
   }
-  if (p.stops.length) line.innerHTML = html + `<li><b>Ende um ${hm(t)}</b></li>`;
-  if (map && bounds.length) map.fitBounds(bounds,{padding:[30,30]});
+  if (p.stops.length) line.innerHTML = html;
+  times = ends; lines = segs; draw();
+  marks.forEach(m => m.remove());
+  marks = p.stops.map((s,i) => pin(i+1,s.lat,s.lon,"",() => $("line").children[i]?.scrollIntoView({behavior:"smooth",block:"center"}))).filter(Boolean);
+  const id = p.title+p.stops.map(s => s.lat+","+s.lon).join();
+  if (id!==render.last) { render.last=id; fit(p.stops); }
+  nextInfo();
 }
 
-function add(s){ plan().stops.push(s); $("hits").innerHTML=""; $("q").value=""; render(); }
+function nextInfo(){
+  const s = plan().stops;
+  if (!me || !s.length) return;
+  let i = times.findIndex(t => t>new Date()); if (i<0) i = s.length-1;
+  const m = Math.hypot((s[i].lon-me.lon)*66,(s[i].lat-me.lat)*111)*1000;
+  $("next").textContent = `Nächster Punkt: ${s[i].n}, ${m<1000?Math.round(m/10)*10+" m":(m/1000).toFixed(1).replace(".",",")+" km"} Luftlinie`;
+}
+$("me").onclick = () => {
+  if (me) return map?.flyTo({center:[me.lon,me.lat],zoom:15});
+  if ($("me").disabled || !navigator.geolocation) return;
+  $("me").textContent = "Suche …";
+  const watch = navigator.geolocation.watchPosition(pos => {
+    const first = !me;
+    me = {lat:pos.coords.latitude,lon:pos.coords.longitude};
+    if (map) {
+      if (!meMark) { const el=document.createElement("div"); el.className="dot"; meMark=new maplibregl.Marker({element:el}).setLngLat([me.lon,me.lat]).addTo(map); }
+      meMark.setLngLat([me.lon,me.lat]);
+      if (first) map.flyTo({center:[me.lon,me.lat],zoom:15});
+    }
+    $("me").textContent = "Mein Standort"; nextInfo();
+  }, () => { if (!me) { navigator.geolocation.clearWatch(watch); $("me").textContent = "Standort nicht freigegeben"; } },{enableHighAccuracy:true});
+};
+if (window.Sortable) Sortable.create($("line"),{handle:".handle",animation:150,onEnd:e => {
+  const s = plan().stops; s.splice(e.newIndex,0,...s.splice(e.oldIndex,1));
+  s.forEach(x => delete x.pick); open=-1; render();
+}});
+$("grip").onpointerdown = e => {
+  const g=e.target, p=$("panel");
+  g.setPointerCapture(e.pointerId);
+  g.onpointermove = m => p.style.height = Math.min(innerHeight*.92,Math.max(110,innerHeight-m.clientY+15))+"px";
+  g.onpointerup = g.onpointercancel = () => g.onpointermove = null;
+};
+addEventListener("resize",() => $("panel").style.height="");
+
+function clearHits(){ hitMarks.forEach(m => m.remove()); hitMarks=[]; $("hits").innerHTML=""; }
+function add(s){ clearHits(); plan().stops.push(s); $("q").value=""; render(); }
 
 async function search(){
   const text = $("q").value.trim(), box = $("hits");
   if (!text) return;
-  box.textContent = "Suche …";
+  clearHits(); box.textContent = "Suche …";
+  const c = me || (map ? {lat:map.getCenter().lat,lon:map.getCenter().lng} : {lat:53.55,lon:9.99});
   try {
-    const r = await fetch(API+"v1/geocode?"+new URLSearchParams({text,language:"de",place:"53.55,9.99",placeBias:5,numResults:6}));
+    const r = await fetch(API+"v1/geocode?"+new URLSearchParams({text,language:"de",place:`${c.lat},${c.lon}`,placeBias:8,numResults:10}));
     if (!r.ok) throw 0;
     const res = await r.json();
     box.textContent = res.length ? "" : "Nichts gefunden. Versuch einen anderen Namen.";
-    res.forEach(h => {
+    res.forEach((h,n) => {
       const b = document.createElement("button");
       const area = (h.areas||[]).find(a => a.default)?.name || "";
-      b.textContent = h.name + (h.street?`, ${h.street}`:"") + (area?` (${area})`:"");
+      b.textContent = `${n+1}. ` + h.name + (h.street?`, ${h.street}`:"") + (area?` (${area})`:"");
       b.onclick = () => add(stop([h.name,h.lat,h.lon]));
       box.append(b);
+      const m = pin(n+1,h.lat,h.lon,"hit",b.onclick); if (m) { m.getElement().title = "Hinzufügen: "+h.name; hitMarks.push(m); }
     });
+    fit(res);
+    if (res.length) { const x=document.createElement("button"); x.textContent="Suche schließen"; x.onclick=clearHits; box.append(x); }
   } catch { box.textContent = "Suche nicht erreichbar. Prüf dein Internet und versuch es nochmal."; }
 }
 
 $("line").onchange = $("line").onclick = e => {
-  const {a,i} = e.target.dataset; if (!a) return;
-  const field = ["stay","fix","walk"].includes(a);
-  if (field !== (e.type === "change")) return;
+  const {a,i,v} = e.target.dataset; if (!a) return;
+  const field = ["stay","fix","mode"].includes(a);
+  if (field !== (e.type==="change")) return;
   const s = plan().stops, n = +i;
-  if (a==="stay") s[n].stay = Math.max(0, +e.target.value||0);
+  if (a==="stay") s[n].stay = Math.max(0,+e.target.value||0);
   if (a==="fix") s[n].fix = e.target.value;
-  if (a==="walk") s[n].walk = e.target.checked;
-  if (a==="rm") s.splice(n,1);
-  const j = a==="up" ? n-1 : a==="down" ? n+1 : -1;
-  if (s[j]) [s[n],s[j]] = [s[j],s[n]];
+  if (a==="mode") { s[n].mode = e.target.value; delete s[n].pick; }
+  if (a==="alt") open = open===n ? -1 : n;
+  if (a==="pick") { s[n].pick = v; open = -1; }
+  if (a==="rm") { s.splice(n,1); s.forEach(x => delete x.pick); open=-1; }
   render();
 };
 ["title","date","start"].forEach(k => $(k).onchange = e => { plan()[k] = e.target.value || blank()[k]; render(); });
@@ -238,6 +312,7 @@ $("classics").innerHTML = "<option value=''>Klassiker hinzufügen …</option>" 
 $("classics").onchange = e => { if (e.target.value !== "") add(stop(P[e.target.value])); e.target.value=""; };
 $("contact").textContent = "Kontakt: " + KONTAKT;
 render();
+setInterval(nextInfo,30000);
 </script>
 </body>
 </html>

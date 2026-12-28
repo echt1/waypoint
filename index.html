@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Tageslinie</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;700&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{color-scheme:light;--bg:#edf2f2;--card:#fff;--ink:#102a3c;--soft:#546b79;--line:#cbd8da;--brick:#a83f31;--patina:#23796f}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0d1d29;--card:#162b3a;--ink:#e8f0f2;--soft:#9db2bd;--line:#2b4556;--brick:#f07d68;--patina:#5cc4b5}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 Barlow,system-ui,sans-serif}
+main{max-width:1000px;margin:auto;padding:16px;display:grid;gap:24px}
+@media(min-width:800px){main{grid-template-columns:1fr 1fr}#map{position:sticky;top:16px;height:calc(100vh - 32px)!important}}
+h1{font:700 2rem 'Barlow Semi Condensed',sans-serif;margin:0 0 8px}
+input,select,button{font:inherit;color:inherit;background:var(--card);border:1px solid var(--line);border-radius:6px;padding:7px 10px;min-width:0}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--patina)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.grow{flex:1}
+#map{height:340px;border-radius:10px;z-index:0}
+ol{list-style:none;padding:0;margin:20px 0}
+.stop,.leg{display:grid;grid-template-columns:52px 24px 1fr;gap:8px}
+.time{font:700 1.15rem 'Barlow Semi Condensed',sans-serif;text-align:right;font-variant-numeric:tabular-nums}
+.rail{position:relative}
+.rail:before{content:"";position:absolute;left:8px;top:0;bottom:0;width:8px;background:var(--c,var(--ink))}
+.stop .rail:after{content:"";position:absolute;left:2px;top:2px;width:20px;height:20px;border-radius:50%;background:var(--card);border:5px solid var(--ink)}
+.stop.fix .rail:after{border-color:var(--brick);border-radius:5px}
+.walk .rail:before{background:repeating-linear-gradient(var(--patina) 0 6px,transparent 6px 11px)}
+.name{font-weight:700;font-size:1.15rem}
+.stop>div:last-child{padding-bottom:10px}
+.leg>div:last-child{padding:6px 0 14px;color:var(--soft)}
+.tools{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px;font-size:.85rem;align-items:center}
+.tools>*{padding:3px 8px}
+.tools input[type=number]{width:64px}
+.badge{display:inline-block;padding:0 7px;border-radius:4px;font-weight:700;margin-right:5px}
+.ok{color:var(--patina)}.bad{color:var(--brick);font-weight:700}
+#hits button{display:block;width:100%;text-align:left;margin-bottom:4px}
+footer{font-size:.8rem;color:var(--soft)}a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+<section>
+  <h1>Tageslinie</h1>
+  <div class="row"><select id="plans" class="grow" aria-label="Gespeicherte Tage"></select><button id="new">Neuer Tag</button><button id="del">Löschen</button></div>
+  <div class="row"><input id="title" class="grow" aria-label="Name des Tages"></div>
+  <div class="row"><input id="date" type="date" aria-label="Datum"><label>ab <input id="start" type="time"></label><button id="reload">Zeiten neu laden</button><button id="share">Link teilen</button></div>
+  <ol id="line"></ol>
+  <div class="row"><input id="q" class="grow" placeholder="Ort, Haltestelle oder Adresse"><button id="search">Suchen</button></div>
+  <div id="hits" aria-live="polite"></div>
+  <div class="row"><select id="classics" class="grow" aria-label="Klassiker hinzufügen"></select></div>
+  <footer>Fahrplandaten: <a href="https://transitous.org/sources/">Transitous</a>. Karte: © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>. Ohne Gewähr, vor der Abfahrt bitte prüfen.<br><span id="contact"></span></footer>
+</section>
+<div id="map"></div>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+// HIER deine Kontaktadresse eintragen (verlangt Transitous):
+const KONTAKT = "deine-mail@example.com";
+const API = "https://api.transitous.org/api/";
+const P = [["Hamburg Hbf",53.5528,10.0067],["Harburg Bahnhof",53.456,9.9917],["Baumwall",53.5443,9.9815],["Elbphilharmonie",53.5413,9.9841],["Speicherstadt",53.5437,9.9945],["Landungsbrücken",53.5459,9.9683],["Alter Elbtunnel",53.5458,9.9665],["Fischmarkt",53.5448,9.951],["Altonaer Balkon",53.5455,9.9362],["Övelgönne",53.5446,9.918],["Bahnhof Altona",53.5525,9.9353],["Planten un Blomen (Parksee)",53.561,9.982],["Jungfernstieg",53.5532,9.9927],["Rathaus",53.5503,9.992],["Michel",53.5484,9.9787],["Schanzenviertel",53.5627,9.963],["Stadtpark",53.597,10.022]];
+const $ = id => document.getElementById(id);
+const esc = s => String(s??"").replace(/[&<>"']/g, c => "&#"+c.charCodeAt(0)+";");
+const stop = ([n,lat,lon], stay=20) => ({n,lat,lon,stay,fix:"",walk:false});
+const today = () => new Date().toLocaleDateString("sv");
+const blank = () => ({title:"Neuer Tag",date:today(),start:"18:00",stops:[]});
+const example = () => {
+  const s = [0,2,3,4,5,6,9,8,10,11].map(i => stop(P[i]));
+  s[9].fix = "22:00"; s[9].stay = 30; s[9].n = "Wasserlichtspiele";
+  return {...blank(), title:"Hafenabend (Beispiel)", stops:s};
+};
+function valid(p){
+  return p && Array.isArray(p.stops) && p.stops.every(s => Number.isFinite(s.lat) && Number.isFinite(s.lon));
+}
+let plans = [], cur = 0, run = 0, cache = {};
+try { plans = JSON.parse(localStorage.getItem("tageslinie")) || []; } catch {}
+plans = plans.filter(valid);
+try {
+  if (location.hash.startsWith("#p")) {
+    const p = JSON.parse(decodeURIComponent(location.hash.slice(2)));
+    if (valid(p)) { plans.push(p); cur = plans.length-1; }
+    history.replaceState(null,"",location.pathname);
+  }
+} catch {}
+if (!plans.length) plans = [example()];
+const plan = () => plans[cur];
+const save = () => { try { localStorage.setItem("tageslinie", JSON.stringify(plans)); } catch {} };
+
+const map = window.L && L.map("map").setView([53.55,9.98],13);
+let layer;
+if (map) {
+  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"© OpenStreetMap"}).addTo(map);
+  layer = L.layerGroup().addTo(map);
+}
+
+const at = t => new Date(`${plan().date}T${t || "12:00"}`);
+const hm = d => d.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
+const mins = (a,b) => Math.round((b-a)/60000);
+const plus = (d,m) => new Date(+d + m*60000);
+
+function decode(str, precision){
+  let i=0, lat=0, lon=0, out=[], f=10**precision;
+  const next = () => { let r=0,s=0,b; do { b=str.charCodeAt(i++)-63; r|=(b&31)<<s; s+=5; } while(b>=32); return r&1 ? ~(r>>1) : r>>1; };
+  while(i<str.length){ lat+=next(); lon+=next(); out.push([lat/f,lon/f]); }
+  return out;
+}
+function estimate(a,b,dep){
+  const x=(b.lon-a.lon)*66, y=(b.lat-a.lat)*111;
+  const m=Math.max(1,Math.round(Math.hypot(x,y)*1.3/4.5*60));
+  return {startTime:dep,endTime:plus(dep,m),guess:true,legs:[{mode:"WALK",duration:m*60}]};
+}
+async function route(a,b,dep){
+  const q = new URLSearchParams({fromPlace:`${a.lat},${a.lon}`,toPlace:`${b.lat},${b.lon}`,time:dep.toISOString(),directModes:"WALK",transitModes:"REGIONAL_RAIL,SUBURBAN,SUBWAY,TRAM,BUS,FERRY"});
+  const key = q.toString()+b.walk;
+  if (cache[key]) return cache[key];
+  try {
+    const r = await fetch(API+"v6/plan?"+q, {signal:AbortSignal.timeout(20000)});
+    if (!r.ok) throw 0;
+    const d = await r.json();
+    const list = b.walk ? (d.direct||[]) : [...(d.direct||[]), ...(d.itineraries||[])];
+    const best = list.sort((x,y) => new Date(x.endTime)-new Date(y.endTime))[0];
+    if (!best) return estimate(a,b,dep);
+    return cache[key] = best;
+  } catch { return estimate(a,b,dep); }
+}
+
+function legHtml(it){
+  const parts = it.legs.map(l => {
+    const m = Math.round(l.duration/60);
+    if (l.mode === "WALK") return `<div>${m} min zu Fuß</div>`;
+    const bg = /^[0-9a-f]{6}$/i.test(l.routeColor) ? l.routeColor : "102a3c";
+    const fg = /^[0-9a-f]{6}$/i.test(l.routeTextColor) ? l.routeTextColor : "ffffff";
+    const late = mins(new Date(l.scheduledStartTime), new Date(l.startTime));
+    return `<div><span class="badge" style="background:#${bg};color:#${fg}">${esc(l.displayName||l.routeShortName||l.mode)}</span>${hm(new Date(l.startTime))} ${esc(l.from.name)}${late>0?` <span class="bad">+${late}</span>`:""}<br>bis ${esc(l.to.name)}, an ${hm(new Date(l.endTime))}${l.cancelled?' <span class="bad">Fällt aus!</span>':""}</div>`;
+  });
+  return parts.join("") + (it.guess ? "<div class='bad'>Nur grob geschätzt, keine Fahrplandaten erhalten.</div>" : "");
+}
+
+async function render(){
+  const me = ++run, p = plan();
+  save();
+  $("plans").innerHTML = plans.map((x,i) => `<option value="${i}" ${i===cur?"selected":""}>${esc(x.title)}</option>`).join("");
+  $("title").value = p.title; $("date").value = p.date; $("start").value = p.start;
+  const line = $("line");
+  line.innerHTML = p.stops.length ? "<li>Lade Verbindungen …</li>" : "<li>Noch keine Stationen. Such unten deinen ersten Ort oder wähl einen Klassiker.</li>";
+  if (layer) layer.clearLayers();
+  let t = at(p.start), html = "", bounds = [];
+  for (let i=0; i<p.stops.length; i++) {
+    const s = p.stops[i];
+    if (i) {
+      const it = await route(p.stops[i-1], s, t);
+      if (me !== run) return;
+      const transit = it.legs.some(l => l.mode !== "WALK");
+      html += `<li class="leg ${transit?"":"walk"}"><span></span><span class="rail" style="--c:var(--soft)"></span><div>${legHtml(it)}<div class="tools"><label><input type="checkbox" data-a="walk" data-i="${i}" ${s.walk?"checked":""}> nur laufen</label></div></div></li>`;
+      it.legs.forEach(l => {
+        const g = l.legGeometry;
+        const pts = g ? decode(g.points,g.precision) : [[p.stops[i-1].lat,p.stops[i-1].lon],[s.lat,s.lon]];
+        if (layer) L.polyline(pts,{color:l.mode==="WALK"?"#23796f":"#a83f31",weight:5,dashArray:l.mode==="WALK"?"4 9":null}).addTo(layer);
+      });
+      t = new Date(it.endTime);
+    }
+    const arrive = t;
+    let note = "";
+    if (s.fix) {
+      const buf = mins(arrive, at(s.fix));
+      note = buf >= 0 ? `<div class="ok">Fest um ${esc(s.fix)}, ${buf} min Puffer</div>` : `<div class="bad">${-buf} min zu spät für ${esc(s.fix)}</div>`;
+      if (buf > 0) t = at(s.fix);
+    }
+    t = plus(t, s.stay);
+    html += `<li class="stop ${s.fix?"fix":""}"><span class="time">${hm(arrive)}</span><span class="rail"></span><div><div class="name">${esc(s.n)}</div>${note}<div class="tools">
+<label>Dauer <input type="number" min="0" step="5" value="${+s.stay||0}" data-a="stay" data-i="${i}"> min</label>
+<label>feste Zeit <input type="time" value="${esc(s.fix)}" data-a="fix" data-i="${i}"></label>
+<button data-a="up" data-i="${i}" aria-label="Nach oben">↑</button><button data-a="down" data-i="${i}" aria-label="Nach unten">↓</button><button data-a="rm" data-i="${i}">Entfernen</button></div></div></li>`;
+    bounds.push([s.lat,s.lon]);
+    if (layer) L.circleMarker([s.lat,s.lon],{radius:11,color:"#102a3c",weight:4,fillColor:"#fff",fillOpacity:1}).bindTooltip(`${i+1}. ${esc(s.n)}`).addTo(layer);
+  }
+  if (p.stops.length) line.innerHTML = html + `<li><b>Ende um ${hm(t)}</b></li>`;
+  if (map && bounds.length) map.fitBounds(bounds,{padding:[30,30]});
+}
+
+function add(s){ plan().stops.push(s); $("hits").innerHTML=""; $("q").value=""; render(); }
+
+async function search(){
+  const text = $("q").value.trim(), box = $("hits");
+  if (!text) return;
+  box.textContent = "Suche …";
+  try {
+    const r = await fetch(API+"v1/geocode?"+new URLSearchParams({text,language:"de",place:"53.55,9.99",placeBias:5,numResults:6}));
+    if (!r.ok) throw 0;
+    const res = await r.json();
+    box.textContent = res.length ? "" : "Nichts gefunden. Versuch einen anderen Namen.";
+    res.forEach(h => {
+      const b = document.createElement("button");
+      const area = (h.areas||[]).find(a => a.default)?.name || "";
+      b.textContent = h.name + (h.street?`, ${h.street}`:"") + (area?` (${area})`:"");
+      b.onclick = () => add(stop([h.name,h.lat,h.lon]));
+      box.append(b);
+    });
+  } catch { box.textContent = "Suche nicht erreichbar. Prüf dein Internet und versuch es nochmal."; }
+}
+
+$("line").onchange = $("line").onclick = e => {
+  const {a,i} = e.target.dataset; if (!a) return;
+  const field = ["stay","fix","walk"].includes(a);
+  if (field !== (e.type === "change")) return;
+  const s = plan().stops, n = +i;
+  if (a==="stay") s[n].stay = Math.max(0, +e.target.value||0);
+  if (a==="fix") s[n].fix = e.target.value;
+  if (a==="walk") s[n].walk = e.target.checked;
+  if (a==="rm") s.splice(n,1);
+  const j = a==="up" ? n-1 : a==="down" ? n+1 : -1;
+  if (s[j]) [s[n],s[j]] = [s[j],s[n]];
+  render();
+};
+["title","date","start"].forEach(k => $(k).onchange = e => { plan()[k] = e.target.value || blank()[k]; render(); });
+$("plans").onchange = e => { cur = +e.target.value; render(); };
+$("new").onclick = () => { plans.push(blank()); cur = plans.length-1; render(); };
+let armed;
+$("del").onclick = e => {
+  const b = e.target;
+  if (!armed) { b.textContent = "Wirklich?"; armed = setTimeout(() => { armed=0; b.textContent="Löschen"; },3000); return; }
+  clearTimeout(armed); armed=0; b.textContent="Löschen";
+  plans.splice(cur,1); if (!plans.length) plans=[blank()]; cur=0; render();
+};
+$("reload").onclick = () => { cache = {}; render(); };
+$("share").onclick = async e => {
+  const url = location.href.split("#")[0] + "#p" + encodeURIComponent(JSON.stringify(plan()));
+  try { await navigator.clipboard.writeText(url); e.target.textContent = "Link kopiert"; }
+  catch { location.hash = "p" + encodeURIComponent(JSON.stringify(plan())); e.target.textContent = "Link steht in der Adresszeile"; }
+  setTimeout(() => e.target.textContent = "Link teilen", 3000);
+};
+$("search").onclick = search;
+$("q").onkeydown = e => { if (e.key === "Enter") search(); };
+$("classics").innerHTML = "<option value=''>Klassiker hinzufügen …</option>" + P.map((x,i) => `<option value="${i}">${x[0]}</option>`).join("");
+$("classics").onchange = e => { if (e.target.value !== "") add(stop(P[e.target.value])); e.target.value=""; };
+$("contact").textContent = "Kontakt: " + KONTAKT;
+render();
+</script>
+</body>
+</html>

@@ -6,6 +6,7 @@ window.CONFIG = {
     apiKey: "AIzaSyBH_7m-481aEcEntDoPcOOQKhpRCLY2P7g",
     authDomain: "echt-waypoint.firebaseapp.com",
     projectId: "echt-waypoint",
-    appId: "1:588649931477:web:a64ba8633d86289e32f85c"
+    appId: "1:588649931477:web:a64ba8633d86289e32f85c",
+    dzt: "https://waypoint-dzt.echtesmensch.workers.dev"
   }
 };

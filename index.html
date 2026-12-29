@@ -41,9 +41,10 @@ table{width:100%;border-collapse:collapse}td{padding:9px 4px;border-top:1px soli
 .stn{display:flex;gap:2px;cursor:pointer}.stn img{height:14px}.stn b{font-size:11px;color:#fff;padding:0 3px;border-radius:3px}
 body.dark{background:#1b1b1d;color:#eee;color-scheme:dark}.dark :is(#panel,#grip,.card,input,select,button,details,#ctx,#q,.maplibregl-popup-content){background:#232326;color:#eee;border-color:#3b3b40}.dark .sub{color:#aaa}
 .stn{flex-direction:column;align-items:center}.stn div{display:flex;gap:2px}.stn.small img{height:11px}.stn span{font:700 12px Barlow;color:#1d2328;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;white-space:nowrap}
+@media(orientation:portrait){#panel{transition:height .42s cubic-bezier(.22,1.2,.36,1);overscroll-behavior:contain}#panel.drag{transition:none}}
 </style></head><body>
 <div id="map"></div>
-<div id="tools"><button id="dark" aria-label="Dark Mode">🌙</button><button id="me">◎ Standort</button><details><summary>🗺 Ebenen</summary><div id="layers"></div></details></div>
+<div id="tools"><button id="login">👤 Anmelden</button><button id="dark" aria-label="Dark Mode">🌙</button><button id="me">◎ Standort</button><details><summary>🗺 Ebenen</summary><div id="layers"></div></details></div>
 <section id="panel"><button id="grip" aria-label="Timeline ziehen"></button>
 <h1><img src="icons/logo.png" alt="Waypoint" onerror="this.replaceWith('📍 Waypoint')"></h1><div id="next" class="sub" aria-live="polite"></div>
 <div class="row"><input id="date" type="date" aria-label="Datum"><label>Start <input id="start" type="time"></label></div>
@@ -52,9 +53,14 @@ body.dark{background:#1b1b1d;color:#eee;color-scheme:dark}.dark :is(#panel,#grip
 <ol id="line"></ol><div id="sum" class="card" style="display:block;cursor:auto"></div>
 <footer>Fahrplan: <a href="https://transitous.org/sources/">Transitous</a>. Karte: OpenFreeMap, © OpenMapTiles, © OpenStreetMap. Satellit: Esri, Maxar, Earthstar Geographics. Wetter: <a href="https://open-meteo.com">Open-Meteo</a>.<br><span id="contact"></span></footer></section>
 <div id="ctx" hidden></div>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
 <script>
+// HIER die Konfiguration aus der Firebase-Konsole einsetzen:
+const FIREBASE = { apiKey:"", authDomain:"", projectId:"", appId:"" };
 const KONTAKT = "deine-mail@example.com";
 const API="https://api.transitous.org/api/", $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
@@ -67,7 +73,18 @@ plans=plans.filter(p=>valid(p)&&p.title!=="Hafenabend (Beispiel)");
 try{if(location.hash.startsWith("#p")){const p=JSON.parse(decodeURIComponent(location.hash.slice(2)));if(valid(p)){plans.push(p);cur=plans.length-1}history.replaceState(null,"",location.pathname)}}catch{}
 if(!plans.length)plans=[blank()];
 const plan=()=>plans[cur];
-const save=()=>{try{localStorage.setItem("tageslinie",JSON.stringify(plans))}catch{}};
+let saved=JSON.stringify(plans),stamp=0,cloud,upload;
+try{stamp=+localStorage.getItem("wp-stamp")||0}catch{}
+const save=()=>{
+ const j=JSON.stringify(plans),changed=j!==saved;
+ if(changed){saved=j;stamp=Date.now()}
+ try{localStorage.setItem("tageslinie",j);localStorage.setItem("wp-stamp",stamp)}catch{}
+ if(changed)push();
+};
+function push(){
+ clearTimeout(upload);if(!cloud)return;const doc=cloud;
+ upload=setTimeout(()=>doc.set({data:saved,cur,updatedAt:stamp||Date.now()}).catch(()=>$("login").textContent="⚠ Nicht gespeichert"),1500);
+}
 const at=t=>new Date(`${plan().date}T${t||"12:00"}`);
 const hm=d=>new Date(d).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"});
 const mins=(a,b)=>Math.round((new Date(b)-new Date(a))/60000);
@@ -379,7 +396,20 @@ $("me").onclick=()=>{
   if(map){if(!meMark){const el=document.createElement("div");el.className="dot";meMark=new maplibregl.Marker({element:el}).setLngLat([me.lon,me.lat]).addTo(map)}meMark.setLngLat([me.lon,me.lat]);if(first)map.flyTo({center:[me.lon,me.lat],zoom:15})}
   $("me").disabled=false;tick()},()=>{if(!me)$("me").textContent="Standort nicht verfügbar"},{enableHighAccuracy:true});
 };
-$("grip").onpointerdown=e=>{const g=e.target;g.setPointerCapture(e.pointerId);g.onpointermove=m=>$("panel").style.height=Math.min(innerHeight*.92,Math.max(120,innerHeight-m.clientY+17))+"px";g.onpointerup=g.onpointercancel=()=>g.onpointermove=null};
+const snaps=()=>[140,innerHeight*.5,innerHeight*.92];
+$("grip").onpointerdown=e=>{
+ const g=e.currentTarget,p=$("panel"),y0=e.clientY,h0=p.offsetHeight;let y=y0,t=e.timeStamp,v=0;
+ g.setPointerCapture(e.pointerId);p.classList.add("drag");
+ g.onpointermove=m=>{v=(y-m.clientY)/Math.max(1,m.timeStamp-t);y=m.clientY;t=m.timeStamp;p.style.height=Math.min(innerHeight*.95,Math.max(110,h0+y0-y))+"px"};
+ g.onpointerup=g.onpointercancel=u=>{
+  g.onpointermove=g.onpointerup=g.onpointercancel=null;p.classList.remove("drag");
+  const h=p.offsetHeight,all=snaps(),near=x=>all.reduce((a,b)=>Math.abs(b-x)<Math.abs(a-x)?b:a);
+  let to=near(h);
+  if(Math.abs(y-y0)<6)to=h0<all[1]-20?all[1]:h0<all[2]-20?all[2]:all[0];
+  else if(Math.abs(v)>.4&&u.timeStamp-t<120)to=v>0?all.find(x=>x>h+5)??all[2]:[...all].reverse().find(x=>x<h-5)??all[0];
+  p.style.height=to+"px";
+ };
+};
 addEventListener("resize",()=>$("panel").style.height="");
 setInterval(()=>{
  tick();paintLines();
@@ -388,5 +418,19 @@ setInterval(()=>{
  render();
 },60000);
 $("contact").textContent="Kontakt: "+KONTAKT;
+if(window.firebase&&FIREBASE.apiKey){
+ firebase.initializeApp(FIREBASE);
+ const auth=firebase.auth(),db=firebase.firestore();
+ $("login").onclick=()=>auth.currentUser?auth.signOut():auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(e=>openCtx({clientX:innerWidth,clientY:60},"<p>Anmeldung fehlgeschlagen: "+esc(e.code)+"</p>"));
+ auth.onAuthStateChanged(async user=>{
+  cloud=null;clearTimeout(upload);$("login").textContent=user?"✓ Abmelden":"👤 Anmelden";if(!user)return;
+  const doc=db.collection("users").doc(user.uid);
+  try{
+   const d=(await doc.get()).data();cloud=doc;
+   const remote=d&&JSON.parse(d.data).filter(valid);
+   if(remote?.length&&d.updatedAt>stamp){plans=remote;cur=Math.min(d.cur||0,plans.length-1);stamp=d.updatedAt;saved=JSON.stringify(plans);render()}else push();
+  }catch{$("login").textContent="⚠ Sync-Fehler"}
+ });
+}else $("login").onclick=()=>openCtx({clientX:innerWidth,clientY:60},"<p>Firebase ist noch nicht eingerichtet. Trag deine Konfiguration bei FIREBASE ein.</p>");
 render();
 </script></body></html>

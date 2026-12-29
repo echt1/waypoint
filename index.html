@@ -42,26 +42,32 @@ table{width:100%;border-collapse:collapse}td{padding:9px 4px;border-top:1px soli
 body.dark{background:#1b1b1d;color:#eee;color-scheme:dark}.dark :is(#panel,#grip,.card,input,select,button,details,#ctx,#q,.maplibregl-popup-content){background:#232326;color:#eee;border-color:#3b3b40}.dark .sub{color:#aaa}
 .stn{flex-direction:column;align-items:center}.stn div{display:flex;gap:2px}.stn.small img{height:11px}.stn span{font:700 12px Barlow;color:#1d2328;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;white-space:nowrap}
 @media(orientation:portrait){#panel{transition:height .42s cubic-bezier(.22,1.2,.36,1);overscroll-behavior:contain}#panel.drag{transition:none}}
+#nav{position:fixed;left:0;top:0;bottom:0;width:64px;z-index:4;display:flex;flex-direction:column;gap:8px;padding:16px 8px;background:#f4f2ed}
+#nav button{padding:8px 0;font-size:1.35rem;border:0;background:none}#nav button.on{background:#fff;box-shadow:0 2px 8px #0002}
+#panel{left:64px}.item{display:flex;gap:10px;align-items:center;border-bottom:1px solid #8883;padding:12px 0}.item div{flex:1}.dark #nav{background:#232326}
+@media(orientation:portrait){#panel{left:0}#nav{top:10px;left:8px;bottom:auto;width:50px;padding:5px;border-radius:18px;box-shadow:0 2px 10px #0003;gap:2px}}
 </style></head><body>
 <div id="map"></div>
 <div id="tools"><button id="login">👤 Anmelden</button><button id="dark" aria-label="Dark Mode">🌙</button><button id="me">◎ Standort</button><details><summary>🗺 Ebenen</summary><div id="layers"></div></details></div>
+<nav id="nav" aria-label="Bereiche"></nav>
 <section id="panel"><button id="grip" aria-label="Timeline ziehen"></button>
 <h1><img src="icons/logo.png" alt="Waypoint" onerror="this.replaceWith('📍 Waypoint')"></h1><div id="next" class="sub" aria-live="polite"></div>
+<div id="view" hidden></div><div id="planview">
 <div class="row"><input id="date" type="date" aria-label="Datum"><label>Start <input id="start" type="time"></label></div>
 <input id="q" placeholder="🔍 Ort, Adresse, McDonald’s …" aria-label="Ort suchen"><div id="hits" aria-live="polite"></div>
 <div class="row"><button id="opt">🧭 Reihenfolge prüfen</button><button id="bell">🔔 Erinnern</button></div>
 <ol id="line"></ol><div id="sum" class="card" style="display:block;cursor:auto"></div>
+</div>
 <footer>Fahrplan: <a href="https://transitous.org/sources/">Transitous</a>. Karte: OpenFreeMap, © OpenMapTiles, © OpenStreetMap. Satellit: Esri, Maxar, Earthstar Geographics. Wetter: <a href="https://open-meteo.com">Open-Meteo</a>.<br><span id="contact"></span></footer></section>
 <div id="ctx" hidden></div>
+<script src="config.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
 <script>
-// HIER die Konfiguration aus der Firebase-Konsole einsetzen:
-const FIREBASE = { apiKey:"AIzaSyBH_7m-481aEcEntDoPcOOQKhpRCLY2P7g", authDomain:"echt-waypoint.firebaseapp.com", projectId:"echt-waypoint", appId:"1:588649931477:web:a64ba8633d86289e32f85c" };
-const KONTAKT = "echtstudios@googlegroups.com";
+const FIREBASE = window.CONFIG?.firebase || {}, KONTAKT = window.CONFIG?.kontakt || "";
 const API="https://api.transitous.org/api/", $=id=>document.getElementById(id);
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const today=()=>new Date().toLocaleDateString("sv");
@@ -221,7 +227,7 @@ function fit(pts){
  if(!map||!pts.length)return;
  const b=new maplibregl.LngLatBounds();pts.forEach(p=>b.extend([p.lon,p.lat]));
  const tall=innerHeight>innerWidth;
- map.fitBounds(b,{maxZoom:15,padding:{top:70,right:50,left:tall?50:$("panel").offsetWidth+50,bottom:tall?$("panel").offsetHeight+30:50}});
+ map.fitBounds(b,{maxZoom:15,padding:{top:70,right:50,left:tall?70:$("panel").offsetWidth+110,bottom:tall?$("panel").offsetHeight+30:50}});
 }
 function icon(l){
  const n=esc(String(l.routeShortName||l.displayName||"").replace(/\s*\(.*\)/,"").replace(/^(RE|RB)\s+/,"$1"));
@@ -276,7 +282,7 @@ async function render(){
   if(s.fix){const buf=mins(arrive,at(s.fix));note=buf>=0?`<div class="sub">📌 ${esc(s.fix)}, ${buf} min Puffer</div>`:`<div class="warn">${-buf} min zu spät für ${esc(s.fix)}${(()=>{const j=p.stops.slice(0,i).findLastIndex(y=>!y.fix&&y.stay>=-buf);return j<0?"":`. Tipp: bei ${esc(p.stops[j].n)} ${-buf} min kürzen.`})()}</div>`;if(buf>0)t=at(s.fix)}
   t=plus(t,+s.stay||0);ends.push(t);
   const f=(a,label,type,val)=>`<label>${label} <input type="${type}" data-a="${a}" data-i="${i}" value="${esc(val)}"></label>`;
-  html+=`<li>${way}<div class="card"><div class="time">${hm(arrive)}</div><div class="grow"><div class="name" data-i="${i}">${i+1}. ${esc(s.n)}</div><div class="sub">${hm(arrive)} bis ${hm(t)} <span class="wx" data-w="${i}" data-t="${+arrive}"></span></div>${note}<div class="row">${f("stay","Dauer (min)","number",+s.stay||0)}${f("fix","feste Zeit","time",s.fix||"")}${f("cost","Kosten €","number",s.cost||"")}</div></div><button class="mini trash" data-a="rm" data-i="${i}" title="Löschen">🗑</button></div></li>`;
+  html+=`<li>${way}<div class="card"><div class="time">${hm(arrive)}</div><div class="grow"><div class="name" data-i="${i}">${i+1}. ${esc(s.n)}</div><div class="sub">${hm(arrive)} bis ${hm(t)} <span class="wx" data-w="${i}" data-t="${+arrive}"></span></div><div class="sub oh" data-o="${i}"></div>${note}<div class="row">${f("stay","Dauer (min)","number",+s.stay||0)}${f("fix","feste Zeit","time",s.fix||"")}${f("cost","Kosten €","number",s.cost||"")}</div></div><button class="mini trash" data-a="rm" data-i="${i}" title="Löschen">🗑</button></div></li>`;
  }
  $("line").innerHTML=html||"<li class='sub'>Noch leer. Such oben einen Ort oder tipp auf die Karte.</li>";
  times=ends;lines=segs;
@@ -284,7 +290,7 @@ async function render(){
  marks.forEach(m=>m.remove());
  marks=p.stops.map((s,i)=>pin(i+1,s,"#a83f31",()=>$("line").children[i]?.scrollIntoView({behavior:"smooth"}))).filter(Boolean);
  if(!render.fitted){render.fitted=true;fit(p.stops)}
- tick();summary();weather(my);
+ tick();summary();weather(my);openings(my);
 }
 const wxCache={};
 async function weather(my){
@@ -336,6 +342,45 @@ function remind(){
   else if(late>=5)note("d"+l.scheduledStartTime+Math.floor(late/5),`${l.routeShortName} hat ${late} min Verspätung`);
   if(inMin<=15)note("s"+l.scheduledStartTime,`In ${inMin} min fährt ${l.routeShortName} ab ${l.from.name}`);
  });
+}
+async function osm(q){
+ const r=await fetch("https://overpass-api.de/api/interpreter",{method:"POST",body:new URLSearchParams({data:"[out:json][timeout:25];"+q})});
+ if(!r.ok)throw 0;return(await r.json()).elements;
+}
+const de=t=>t.replace(/\b(Tu|We|Th|Su|off|PH)\b/g,x=>({Tu:"Di",We:"Mi",Th:"Do",Su:"So",off:"zu",PH:"Feiertag"})[x]);
+const norm=t=>String(t||"").toLowerCase().replace(/[^a-zäöüß]/g,""),spot=x=>x.lat.toFixed(5)+","+x.lon.toFixed(5),ohCache={};
+async function openings(my){
+ const miss=plan().stops.filter(x=>!(spot(x) in ohCache));
+ if(miss.length){miss.forEach(x=>ohCache[spot(x)]=null);
+  try{const all=await osm(`(${miss.map(x=>`nwr(around:150,${spot(x)})[opening_hours][name];`).join("")});out tags center;`);
+   for(const x of miss){const n=norm(x.n);ohCache[spot(x)]=all.find(e=>{const m=norm(e.tags.name),p=e.center||e;return m.length>3&&n.length>3&&(n.includes(m)||m.includes(n))&&km(x,p)<.3})?.tags||null}
+  }catch{}}
+ if(my!==run)return;
+ document.querySelectorAll(".oh").forEach(el=>{const t=ohCache[spot(plan().stops[el.dataset.o])];el.textContent=t?`🕒 ${de(t.opening_hours)}${t.charge?" · 💶 "+t.charge:t.fee==="yes"?" · 💶 kostet Eintritt":""} (laut OSM)`:""});
+}
+const TABS={plan:["🗓","Plan"],discover:["🎉","Entdecken"],food:["🍽","Essen in der Nähe"],times:["🚆","Fahrplan"],weather:["🌦","Wetter"],coop:["👥","Zusammen"]};
+let tab="plan",tabRun=0;
+$("nav").innerHTML=Object.entries(TABS).map(([k,[i,n]])=>`<button data-t="${k}" title="${n}" aria-label="${n}" class="${k===tab?"on":""}">${i}</button>`).join("");
+$("nav").onclick=e=>{const k=e.target.dataset.t;if(!k)return;tab=k;[...$("nav").children].forEach(b=>b.classList.toggle("on",b.dataset.t===k));
+ if(innerHeight>innerWidth&&$("panel").offsetHeight<innerHeight*.5)$("panel").style.height=innerHeight*.5+"px";showTab()};
+const center=()=>me||plan().stops.at(-1)||{lat:53.5503,lon:9.992};
+async function showTab(){
+ const my=++tabRun,v=$("view");$("planview").hidden=tab!=="plan";v.hidden=tab==="plan";if(tab==="plan")return;
+ const head=`<h2>${TABS[tab][1]}</h2>`,set=h=>{if(my===tabRun)v.innerHTML=head+h};
+ if(tab==="discover")return set('<p>Hier kommt der Event-Browser hin, sobald dein DZT-Zugang da ist.</p><p><a href="https://www.hamburg.de" target="_blank" rel="noopener">Bis dahin auf hamburg.de stöbern</a></p>');
+ if(tab==="coop"){set('<p>Gemeinsames Planen kommt mit dem Firebase-Sync. Bis dahin kannst du eine Kopie verschicken.</p><button id="copy">🔗 Link kopieren</button>');
+  $("copy").onclick=async()=>{const url=location.href.split("#")[0]+"#p"+encodeURIComponent(JSON.stringify(plan()));try{await navigator.clipboard.writeText(url);$("copy").textContent="✓ Kopiert"}catch{$("copy").textContent="Kopieren nicht möglich"}};return}
+ if(tab==="times")return set(lists.map((x,i)=>{const st=plan().stops;return x&&st[i]?`<h3>${esc(st[i-1].n)} → ${esc(st[i].n)}</h3>`+x.it.legs.map(l=>`<div class="item"><div><b>${l.startTime?hm(l.startTime)+" – "+hm(l.endTime):"ca. "+Math.round(l.duration/60)+" min (geschätzt)"}</b> ${l.mode==="WALK"?"🚶 zu Fuß":l.mode==="CAR"?"🚗 Auto":esc(l.routeShortName)+" Richtung "+esc(l.headsign)}<div class="sub">${[l.from,...(l.intermediateStops||[]),l.to].filter(Boolean).map(p=>esc(p.name==="START"?st[i-1].n:p.name==="END"?st[i].n:p.name)).join(" · ")}</div></div></div>`).join(""):""}).join("")||"<p>Füg mindestens zwei Orte hinzu.</p>");
+ set("<p>Lade …</p>");const c=center();
+ try{
+  if(tab==="weather"){
+   const day=plan().date,h=(await(await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${c.lat.toFixed(2)}&longitude=${c.lon.toFixed(2)}&hourly=temperature_2m,apparent_temperature,precipitation_probability,wind_speed_10m&daily=sunset&timezone=Europe%2FBerlin&start_date=${day}&end_date=${day}`)).json());
+   return set(`<p>🌇 Sonnenuntergang ${h.daily.sunset[0].slice(11)}</p><table><tr><td>Zeit</td><td>Temperatur</td><td>gefühlt</td><td>Regen</td><td>Wind km/h</td></tr>${h.hourly.time.map((t,i)=>i<8?"":`<tr><td>${t.slice(11)}</td><td>${Math.round(h.hourly.temperature_2m[i])}°</td><td>${Math.round(h.hourly.apparent_temperature[i])}°</td><td>${h.hourly.precipitation_probability[i]??"?"} %</td><td>${Math.round(h.hourly.wind_speed_10m[i])}</td></tr>`).join("")}</table>`);
+  }
+  const found=(await osm(`nwr(around:600,${spot(c)})[amenity~"^(restaurant|fast_food|cafe|ice_cream)$"][name];out tags center 60;`)).map(e=>({...e.tags,...(e.center||{lat:e.lat,lon:e.lon})})).sort((a,b)=>km(c,a)-km(c,b)).slice(0,20);
+  set(`<p class="sub">Rund um ${me?"deinen Standort":"den letzten Ort im Plan"}</p>`+found.map((x,i)=>`<div class="item"><div><b>${esc(x.name)}</b><div class="sub">${Math.round(km(c,x)*1000)} m${x.cuisine?", "+esc(x.cuisine.replace(/[_;]/g," ")):""}${x.opening_hours?"<br>🕒 "+esc(de(x.opening_hours)):""}</div></div><button data-f="${i}">＋</button></div>`).join(""));
+  if(my===tabRun)v.onclick=e=>{const x=found[e.target.dataset.f];if(x&&tab==="food"){add(x.name,x.lat,x.lon);e.target.textContent="✓"}};
+ }catch{set("<p>Gerade nicht erreichbar. Tipp den Tab gleich nochmal an.</p>")}
 }
 function clearHits(){hits.forEach(m=>m.remove());hits=[];$("hits").innerHTML=""}
 function add(n,lat,lon,station){clearHits();$("q").value="";plan().stops.push({n,lat,lon,stay:20,fix:"",mode:"transit",station});render()}

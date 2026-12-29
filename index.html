@@ -39,7 +39,8 @@ h1 img{max-height:64px;max-width:100%}
 #ctx{position:fixed;z-index:8;width:min(360px,94vw);max-height:70vh;overflow:auto;background:#fff;border-radius:18px;box-shadow:0 8px 40px #0005;padding:14px}#ctx[hidden]{display:none}#ctx button{margin:3px}
 table{width:100%;border-collapse:collapse}td{padding:9px 4px;border-top:1px solid #8884}tr[data-a]{cursor:pointer}
 .stn{display:flex;gap:2px;cursor:pointer}.stn img{height:14px}.stn b{font-size:11px;color:#fff;padding:0 3px;border-radius:3px}
-body.dark{background:#1b1b1d;color:#eee;color-scheme:dark}.dark :is(#panel,#grip,.card,input,select,button,details,#ctx,#q,.maplibregl-popup-content){background:#232326;color:#eee;border-color:#3b3b40}.dark .maplibregl-canvas{filter:brightness(.6)}.dark .sub{color:#aaa}
+body.dark{background:#1b1b1d;color:#eee;color-scheme:dark}.dark :is(#panel,#grip,.card,input,select,button,details,#ctx,#q,.maplibregl-popup-content){background:#232326;color:#eee;border-color:#3b3b40}.dark .sub{color:#aaa}
+.stn{flex-direction:column;align-items:center}.stn div{display:flex;gap:2px}.stn.small img{height:11px}.stn span{font:700 12px Barlow;color:#1d2328;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 3px #fff;white-space:nowrap}
 </style></head><body>
 <div id="map"></div>
 <div id="tools"><button id="dark" aria-label="Dark Mode">🌙</button><button id="me">◎ Standort</button><details><summary>🗺 Ebenen</summary><div id="layers"></div></details></div>
@@ -47,10 +48,10 @@ body.dark{background:#1b1b1d;color:#eee;color-scheme:dark}.dark :is(#panel,#grip
 <h1><img src="icons/logo.png" alt="Waypoint" onerror="this.replaceWith('📍 Waypoint')"></h1><div id="next" class="sub" aria-live="polite"></div>
 <div class="row"><input id="date" type="date" aria-label="Datum"><label>Start <input id="start" type="time"></label></div>
 <input id="q" placeholder="🔍 Ort, Adresse, McDonald’s …" aria-label="Ort suchen"><div id="hits" aria-live="polite"></div>
-<ol id="line"></ol>
-<footer>Fahrplan: <a href="https://transitous.org/sources/">Transitous</a>. Karte: OpenFreeMap, © OpenMapTiles, © OpenStreetMap. Satellit: Esri, Maxar, Earthstar Geographics.<br><span id="contact"></span></footer></section>
+<div class="row"><button id="opt">🧭 Reihenfolge prüfen</button><button id="bell">🔔 Erinnern</button></div>
+<ol id="line"></ol><div id="sum" class="card" style="display:block;cursor:auto"></div>
+<footer>Fahrplan: <a href="https://transitous.org/sources/">Transitous</a>. Karte: OpenFreeMap, © OpenMapTiles, © OpenStreetMap. Satellit: Esri, Maxar, Earthstar Geographics. Wetter: <a href="https://open-meteo.com">Open-Meteo</a>.<br><span id="contact"></span></footer></section>
 <div id="ctx" hidden></div>
-<div id="egg" hidden>IHR SEID GEFICKT</div>
 <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.6/Sortable.min.js"></script>
 <script>
@@ -60,7 +61,7 @@ const esc=s=>String(s??"").replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
 const today=()=>new Date().toLocaleDateString("sv");
 const blank=()=>({title:"Neuer Tag",date:today(),start:"18:00",stops:[]});
 const valid=p=>p&&Array.isArray(p.stops)&&p.stops.every(s=>Number.isFinite(s.lat)&&Number.isFinite(s.lon));
-let plans=[],cur=0,run=0,cache={},edit=-1,menu=-1,times=[],lines=[],marks=[],hits=[],me,meMark,map,ready,drag,eggSeen,lists=[],stations=[];
+let plans=[],cur=0,run=0,cache={},edit=-1,menu=-1,times=[],lines=[],marks=[],hits=[],me,meMark,map,ready,drag,lists=[],stations=[];
 try{plans=JSON.parse(localStorage.getItem("tageslinie"))||[]}catch{}
 plans=plans.filter(p=>valid(p)&&p.title!=="Hafenabend (Beispiel)");
 try{if(location.hash.startsWith("#p")){const p=JSON.parse(decodeURIComponent(location.hash.slice(2)));if(valid(p)){plans.push(p);cur=plans.length-1}history.replaceState(null,"",location.pathname)}}catch{}
@@ -123,18 +124,19 @@ map.on("load",()=>{ready=true;
 });
 map.on("moveend",showStations);loadStations();
 map.on("click",async e=>{
- if(!$("ctx").hidden){$("ctx").hidden=true;return}
+ if(!$("ctx").hidden){closeCtx();return}
  const{lat,lng:lon}=e.lngLat;
  let name=map.queryRenderedFeatures(e.point).find(f=>POI[f.layer.id])?.properties.name;
  if(!name){try{const r=await(await fetch(API+`v1/reverse-geocode?place=${lat},${lon}`)).json();name=r[0]?.name}catch{}}
  name=name||"Ort auf der Karte";
  const box=document.createElement("div"),b=document.createElement("button");
- b.textContent="＋ Zur Planung";box.append(name,document.createElement("br"),b);
+ b.textContent="＋ Zur Planung";const h=document.createElement("button");h.textContent="🚆 Zum Hbf";box.append(name,document.createElement("br"),b,h);
  const pop=new maplibregl.Popup().setLngLat(e.lngLat).setDOMContent(box).addTo(map);
  b.onclick=()=>{pop.remove();add(name,lat,lon)};
+ h.onclick=ev=>{pop.remove();toHbf({n:name,lat,lon},ev)};
 });
 }catch{}
-const UC={U1:"#0066b3",U2:"#e30613",U3:"#ffd600",U4:"#00a3a6",S1:"#009640",S2:"#a8003b",S3:"#622181",S5:"#0089bb"};
+const UC={U:"#1556a8",S:"#009640",U1:"#0066b3",U2:"#e30613",U3:"#ffd600",U4:"#00a3a6",S1:"#009640",S2:"#a8003b",S3:"#622181",S5:"#0089bb"};
 function chip(n){return `<img alt="" src="icons/${n}.png" onerror="this.outerHTML='<b style=background:${UC[n]||"#555"}>${n}</b>'">`}
 async function loadStations(){
  try{stations=JSON.parse(localStorage.getItem("wp-stations"))||[]}catch{}
@@ -153,11 +155,12 @@ async function loadStations(){
 }
 let smarks=[];
 function showStations(){
- smarks.forEach(m=>m.remove());smarks=[];if(!map||map.getZoom()<12)return;
+ smarks.forEach(m=>m.remove());smarks=[];if(!map||map.getZoom()<11)return;
+ const near=map.getZoom()>=13.5;
  const want=[...$("layers").querySelectorAll("input:checked")].map(x=>x.value),b=map.getBounds();
  for(const x of stations){
   const l=x.l.filter(n=>want.includes(n[0]+"-Bahn"));if(!l.length||!b.contains([x.lon,x.lat]))continue;
-  const el=document.createElement("div");el.className="stn";el.title=x.n;el.innerHTML=l.map(chip).join("");
+  const el=document.createElement("div");el.className="stn"+(near?"":" small");el.title=x.n;el.innerHTML=`<div>${(near?l:[...new Set(l.map(n=>n[0]))]).map(chip).join("")}</div>`+(near?`<span>${esc(x.n)}</span>`:"");
   el.onclick=e=>{e.stopPropagation();station(x,e)};
   smarks.push(new maplibregl.Marker({element:el,anchor:"top"}).setLngLat([x.lon,x.lat]).addTo(map));
  }
@@ -174,6 +177,22 @@ async function station(x,e){
  openCtx(e,head+(list[0].guess?"<p>Keine Fahrplandaten.</p>":table([...list].sort((a,b)=>new Date(a.endTime)-new Date(b.endTime)).slice(0,4))));bind();
 }
 
+function tmpLine(it){
+ if(!ready)return;
+ const data={type:"FeatureCollection",features:(it?.legs||[]).filter(l=>l.legGeometry).map(l=>({type:"Feature",properties:{},geometry:{type:"LineString",coordinates:decode(l.legGeometry.points,l.legGeometry.precision).map(([a,b])=>[b,a])}}))};
+ if(map.getSource("tmp"))return map.getSource("tmp").setData(data);
+ map.addSource("tmp",{type:"geojson",data});map.addLayer({id:"tmp",type:"line",source:"tmp",paint:{"line-color":"#1a73e8","line-width":5,"line-dasharray":[1,1]}});
+}
+async function toHbf(p,e){
+ const x=[...stations].sort((a,b)=>km(p,a)-km(p,b))[0];
+ if(!x||km(p,x)>5)return openCtx(e,"<p>Keine U- oder S-Bahn in der Nähe gefunden.</p>");
+ openCtx(e,"<p>Suche Weg …</p>");
+ const now=new Date(Math.floor(Date.now()/60000)*60000),w=(await route(p,{...x,mode:"walk"},now))[0],t=new Date(w.endTime);
+ const list=await route(x,{lat:53.5528,lon:10.0067,mode:"transit"},t);
+ if($("ctx").hidden)return;tmpLine(w);
+ openCtx(e,`<b>${esc(p.n)}</b><p>🚶 ${mins(now,t)} min zu ${esc(x.n)}${w.guess?" (geschätzt)":""}</p>Weiter zum Hbf`+(list[0].guess?"<p>Keine Fahrplandaten.</p>":table([...list].sort((a,b)=>new Date(a.endTime)-new Date(b.endTime)).slice(0,4))));
+}
+const closeCtx=()=>{$("ctx").hidden=true;tmpLine()};
 function pin(n,s,color,click){
  if(!map)return;
  const el=document.createElement("div");el.className="pin";
@@ -192,11 +211,11 @@ function icon(l){
  const k=/^[SU]\d/.test(n)?n[0]:"";
  if(k)return `<img alt="${n}" src="icons/${n}.png" onerror="if(!this.dataset.f){this.dataset.f=1;this.src='icons/${k}.png';this.after('${n}')}else{this.outerHTML='<span class=badge style=background:${UC[n]||"#56636d"}>${n}</span>';}">`;
  const bg=l.mode==="BUS"?"bus":l.mode==="FERRY"?"faehre":"regio";
- return `<img alt="" src="icons/${bg}.png" onerror="this.remove()"><span>${n}</span>`;
+ return bg==="regio"?`<img alt="" src="icons/regio.png" onerror="this.remove()"><span>${n}</span>`:`<span class="badge" style="background-image:url(icons/${bg}.png)">${n}</span>`;
 }
 function status(l){
  if(l.cancelled)return '<span class="st out">Fällt aus</span>';
- if(!l.realTime)return "";
+ if(!l.realTime)return '<span class="st" style="background:#8883;color:inherit">keine Live-Daten</span>';
  const d=mins(l.scheduledStartTime,l.startTime);
  return d>0?`<span class="st late">+${d} Min</span>`:'<span class="st">pünktlich</span>';
 }
@@ -229,17 +248,17 @@ async function render(){
   if(i){
    const a=p.stops[i-1],list=await route(a,s,t);if(my!==run)return;
    const best=[...list].sort((x,y)=>ok(y)-ok(x)||new Date(x.endTime)-new Date(y.endTime))[0];
-   const chosen=s.pick&&list.find(o=>key(o)===s.pick&&ok(o)),it=chosen||best,mode=s.mode||"transit";lists[i]={list,mode,key:key(it)};
+   const chosen=s.pick&&list.find(o=>key(o)===s.pick&&ok(o)),it=chosen||best,mode=s.mode||"transit";lists[i]={list,mode,key:key(it),it};
    const inner=(s.pick&&!chosen?'<div class="warn">Deine gewählte Verbindung geht nicht mehr. Das ist die beste Alternative.</div>':"")+(it.legs.some(l=>l.cancelled)?'<div class="warn">Ausfall! Keine Alternative gefunden.</div>':"")+legHtml(it,a);
    way=`<div class="way ${it.legs.every(l=>l.mode==="WALK")?"walk":""}">${inner}<button class="dots" data-a="menu" data-i="${i}" aria-label="Verbindung anpassen">⋮</button></div>`;
    for(const l of it.legs){const g=l.legGeometry;segs.push({type:"Feature",properties:{m:l.mode,c:UC[l.routeShortName]||(/^[0-9a-f]{6}$/i.test(l.routeColor)?"#"+l.routeColor:l.mode==="CAR"?"#5b4bb7":"#a83f31"),a:+new Date(l.startTime),b:+new Date(l.endTime)},geometry:{type:"LineString",coordinates:g?decode(g.points,g.precision).map(([x,y])=>[y,x]):[[a.lon,a.lat],[s.lon,s.lat]]}})}
    t=new Date(it.endTime);
   }
   const arrive=t;let note="";
-  if(s.fix){const buf=mins(arrive,at(s.fix));note=buf>=0?`<div class="sub">📌 ${esc(s.fix)}, ${buf} min Puffer</div>`:`<div class="warn">${-buf} min zu spät für ${esc(s.fix)}</div>`;if(buf>0)t=at(s.fix)}
+  if(s.fix){const buf=mins(arrive,at(s.fix));note=buf>=0?`<div class="sub">📌 ${esc(s.fix)}, ${buf} min Puffer</div>`:`<div class="warn">${-buf} min zu spät für ${esc(s.fix)}${(()=>{const j=p.stops.slice(0,i).findLastIndex(y=>!y.fix&&y.stay>=-buf);return j<0?"":`. Tipp: bei ${esc(p.stops[j].n)} ${-buf} min kürzen.`})()}</div>`;if(buf>0)t=at(s.fix)}
   t=plus(t,+s.stay||0);ends.push(t);
   const f=(a,label,type,val)=>`<label>${label} <input type="${type}" data-a="${a}" data-i="${i}" value="${esc(val)}"></label>`;
-  html+=`<li>${way}<div class="card"><div class="time">${hm(arrive)}</div><div class="grow"><div class="name" data-i="${i}">${i+1}. ${esc(s.n)}</div><div class="sub">${hm(arrive)} bis ${hm(t)}</div>${note}<div class="row">${f("stay","Dauer (min)","number",+s.stay||0)}${f("fix","feste Zeit","time",s.fix||"")}</div></div><button class="mini home ${s.home?"on":""}" data-a="home" data-i="${i}" title="Letzter Zug heim fährt hier (feste Zeit = Abfahrt)">🏠</button><button class="mini trash" data-a="rm" data-i="${i}" title="Löschen">🗑</button></div></li>`;
+  html+=`<li>${way}<div class="card"><div class="time">${hm(arrive)}</div><div class="grow"><div class="name" data-i="${i}">${i+1}. ${esc(s.n)}</div><div class="sub">${hm(arrive)} bis ${hm(t)} <span class="wx" data-w="${i}" data-t="${+arrive}"></span></div>${note}<div class="row">${f("stay","Dauer (min)","number",+s.stay||0)}${f("fix","feste Zeit","time",s.fix||"")}${f("cost","Kosten €","number",s.cost||"")}</div></div><button class="mini trash" data-a="rm" data-i="${i}" title="Löschen">🗑</button></div></li>`;
  }
  $("line").innerHTML=html||"<li class='sub'>Noch leer. Such oben einen Ort oder tipp auf die Karte.</li>";
  times=ends;lines=segs;
@@ -247,7 +266,58 @@ async function render(){
  marks.forEach(m=>m.remove());
  marks=p.stops.map((s,i)=>pin(i+1,s,"#a83f31",()=>$("line").children[i]?.scrollIntoView({behavior:"smooth"}))).filter(Boolean);
  if(!render.fitted){render.fitted=true;fit(p.stops)}
- tick();
+ tick();summary();weather(my);
+}
+const wxCache={};
+async function weather(my){
+ for(const el of document.querySelectorAll(".wx")){
+  const p=plan().stops[el.dataset.w],d=new Date(+el.dataset.t),day=d.toLocaleDateString("sv"),k=p.lat.toFixed(1)+","+p.lon.toFixed(1)+day;
+  wxCache[k]||=fetch(`https://api.open-meteo.com/v1/forecast?latitude=${p.lat.toFixed(2)}&longitude=${p.lon.toFixed(2)}&hourly=temperature_2m,precipitation_probability&timezone=Europe%2FBerlin&start_date=${day}&end_date=${day}`).then(r=>r.json()).catch(()=>null);
+  const h=(await wxCache[k])?.hourly;if(my!==run)return;
+  const t=h?.temperature_2m[d.getHours()];if(t!=null)el.textContent=`🌡 ${Math.round(t)}° 🌧 ${h.precipitation_probability[d.getHours()]??"?"} %`;
+ }
+}
+const length=c=>c.reduce((sum,[lon,lat],i)=>i?sum+km({lon,lat},{lon:c[i-1][0],lat:c[i-1][1]}):0,0);
+function summary(){
+ const st=plan().stops,now=Date.now();
+ const total=lines.reduce((a,f)=>a+length(f.geometry.coordinates),0),car=lines.filter(f=>f.properties.m==="CAR").reduce((a,f)=>a+length(f.geometry.coordinates),0);
+ const ride=lines.filter(f=>!["WALK","CAR"].includes(f.properties.m)).reduce((a,f)=>a+(f.properties.b-f.properties.a)/60000,0);
+ const cost=st.reduce((a,x)=>a+(+x.cost||0),0),eur=n=>n.toFixed(2).replace(".",",")+" €";
+ $("sum").innerHTML=`<b>Dein Tag</b><div>📏 ca. ${total.toFixed(1)} km · 📍 ${st.length} Orte · 🚆 ${Math.round(ride)} min in Öffis · ✅ ${times.filter(t=>t<now).length}/${st.length} erledigt</div><div>💶 Orte ${eur(cost)}${car?`, Auto ca. ${eur(car*.3)}`:""}, gesamt ${eur(cost+car*.3)}</div><div class="sub">Öffis mit Deutschlandticket nicht extra gerechnet, Auto mit 0,30 € je km.</div>`;
+}
+// Reihenfolge: Start, Ende und Stationen mit fester Zeit bleiben stehen
+const perms=a=>a.length<2?[a]:a.flatMap((x,i)=>perms(a.filter((_,j)=>j!==i)).map(p=>[x,...p]));
+const way=a=>a.reduce((n,x,i)=>i?n+km(x,a[i-1]):0,0);
+let proposal;
+$("opt").onclick=e=>{
+ const st=plan().stops,out=st.slice(0,1);let free=[];
+ st.slice(1).forEach((x,i)=>{
+  if(!x.fix&&i<st.length-2)return free.push(x);
+  const prev=out.at(-1);
+  out.push(...(free.length>7?free:perms(free).sort((a,b)=>way([prev,...a,x])-way([prev,...b,x]))[0]),x);free=[];
+ });
+ const gain=way(st)-way(out);proposal=out;
+ openCtx(e,gain<.3?"<p>Deine Reihenfolge passt schon.</p>":`<b>Vorschlag: ca. ${gain.toFixed(1)} km Luftlinie weniger</b><ol>${out.map(x=>`<li>${esc(x.n)}</li>`).join("")}</ol><button data-a="apply">Übernehmen</button>`);
+};
+let reg,sent=new Set();
+$("bell").onclick=async()=>{
+ if(!window.Notification||await Notification.requestPermission()!=="granted")return $("bell").textContent="🔕 Nicht möglich";
+ try{reg=await navigator.serviceWorker.register("sw.js")}catch{}
+ $("bell").textContent="🔔 An (App offen lassen)";tick();
+};
+function note(id,text){
+ if(!window.Notification||Notification.permission!=="granted"||sent.has(id))return;sent.add(id);
+ if(reg)reg.showNotification("Waypoint",{body:text});else try{new Notification("Waypoint",{body:text})}catch{}
+}
+function remind(){
+ lists.forEach((v,i)=>{const l=v?.it.legs.find(l=>l.mode!=="WALK"&&l.mode!=="CAR"),st=plan().stops;if(!st[i])return;
+  const go=(times[i-1]-Date.now())/60000;if(go>0&&go<=5)note("go"+i+st[i].n,`Zeit aufzubrechen zu ${st[i].n}`);
+  if(!l)return;const inMin=mins(Date.now(),l.startTime),late=mins(l.scheduledStartTime,l.startTime);
+  if(inMin<0||inMin>120)return;
+  if(l.cancelled)note("x"+l.scheduledStartTime,`${l.routeShortName} fällt aus!`);
+  else if(late>=5)note("d"+l.scheduledStartTime+Math.floor(late/5),`${l.routeShortName} hat ${late} min Verspätung`);
+  if(inMin<=15)note("s"+l.scheduledStartTime,`In ${inMin} min fährt ${l.routeShortName} ab ${l.from.name}`);
+ });
 }
 function clearHits(){hits.forEach(m=>m.remove());hits=[];$("hits").innerHTML=""}
 function add(n,lat,lon,station){clearHits();$("q").value="";plan().stops.push({n,lat,lon,stay:20,fix:"",mode:"transit",station});render()}
@@ -267,24 +337,26 @@ $("q").oninput=()=>{clearTimeout(timer);const my=++query;timer=setTimeout(async(
 },500)};
 $("line").onclick=$("line").onchange=e=>{
  const el=e.target.closest("[data-a]");if(!el)return;
- const{a,i}=el.dataset,field=["stay","fix"].includes(a);if(field!==(e.type==="change"))return;
+ const{a,i}=el.dataset,field=["stay","fix","cost"].includes(a);if(field!==(e.type==="change"))return;
  const s=plan().stops,n=+i,x=s[n];
  if(a==="menu"){const m=lists[n];return openCtx(e,`<b>Verkehrsmittel</b><div data-n="${n}">${[["transit","🚆 Öffis"],["walk","🚶 Zu Fuß"],["car","🚗 Auto"]].map(([v,t])=>`<button data-a="mode" data-v="${v}" class="${v===m.mode?"on":""}">${t}</button>`).join("")}${m.mode==="transit"?'<div><button data-a="alt">🕒 Andere Abfahrten</button></div>':""}</div>`)}
  if(a==="stay")x.stay=Math.max(0,+el.value||0);
  if(a==="fix")x.fix=el.value;
- if(a==="home"){const v=!x.home;s.forEach(y=>delete y.home);x.home=v}
- if(a==="rm"){s.splice(n,1);s.forEach(y=>delete y.pick)}
+ if(a==="cost")x.cost=Math.max(0,+el.value||0);
+ if(a==="rm")return openCtx(e,`<b>„${esc(x.n)}“ löschen?</b><div data-n="${n}"><button data-a="delyes">🗑 Löschen</button><button data-x>Abbrechen</button></div>`);
  render();
 };
 $("line").ondblclick=e=>{const el=e.target.closest(".name");if(!el)return;const x=plan().stops[el.dataset.i],n=window.prompt("Neuer Name",x.n);if(n){x.n=n;render()}};
 let ctxN;
 $("ctx").onclick=e=>{
- if(e.target.closest("[data-x]"))return $("ctx").hidden=true;
+ if(e.target.closest("[data-x]"))return closeCtx();
  const el=e.target.closest("[data-a]");if(!el)return;
  const{a,v}=el.dataset;ctxN=+(el.closest("[data-n]")?.dataset.n??ctxN);const x=plan().stops[ctxN];
+ if(a==="apply"){plan().stops=proposal;proposal.forEach(y=>delete y.pick)}
  if(a==="alt")return openCtx(e,`<b>Abfahrten</b><div data-n="${ctxN}">${table(lists[ctxN].list,true)}</div>`);
  if(a==="mode"){x.mode=v;delete x.pick}
  if(a==="pick")x.pick=v;
+ if(a==="delyes"){const all=plan().stops;all.splice(ctxN,1);all.forEach(y=>delete y.pick)}
  $("ctx").hidden=true;render();
 };
 if(window.Sortable)Sortable.create($("line"),{animation:150,filter:"input,select,button,label,.way",preventOnFilter:false,delay:180,delayOnTouchOnly:true,onStart:()=>drag=true,onEnd:e=>{drag=false;$("ctx").hidden=true;const s=plan().stops;s.splice(e.newIndex,0,...s.splice(e.oldIndex,1));s.forEach(x=>delete x.pick);render()}});
@@ -292,18 +364,12 @@ if(window.Sortable)Sortable.create($("line"),{animation:150,filter:"input,select
 const theme=d=>{document.body.classList.toggle("dark",d);$("dark").textContent=d?"☀️":"🌙"};
 try{theme(localStorage.getItem("wp-dark")==="1")}catch{}
 $("dark").onclick=()=>{const d=!document.body.classList.contains("dark");theme(d);try{localStorage.setItem("wp-dark",+d)}catch{}};
-function egg(){
- const s=plan().stops.find(x=>x.home&&x.fix);if(!s||!me||eggSeen||Date.now()-me.t>60000)return;
- const late=(Date.now()-at(s.fix))/60000,d=km(me,s);
- if(late>0&&late<120&&((late<1.5&&d>2&&d<25)||(late>5&&d<.5))){eggSeen=true;$("egg").hidden=false}
-}
-$("egg").onclick=()=>$("egg").hidden=true;
 function tick(){
+ remind();
  const s=plan().stops;if(!me||!s.length)return;
  let i=times.findIndex(t=>t>new Date());if(i<0)i=s.length-1;
  const d=km(me,s[i]);
  $("next").textContent=`Nächster Punkt: ${s[i].n}, ${d<1?Math.round(d*100)*10+" m":d.toFixed(1).replace(".",",")+" km"} Luftlinie`;
- egg();
 }
 $("me").onclick=()=>{
  if(me)return map?.flyTo({center:[me.lon,me.lat],zoom:15});

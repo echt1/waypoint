@@ -46,6 +46,7 @@ body.dark{background:#1b1b1d;color:#eee;color-scheme:dark}.dark :is(#panel,#grip
 #nav button{padding:8px 0;font-size:1.35rem;border:0;background:none}#nav button.on{background:#fff;box-shadow:0 2px 8px #0002}
 #panel{left:64px}.item{display:flex;gap:10px;align-items:center;border-bottom:1px solid #8883;padding:12px 0}.item div{flex:1}.dark #nav{background:#232326}
 @media(orientation:portrait){#panel{left:0}#nav{top:10px;left:8px;bottom:auto;width:50px;padding:5px;border-radius:18px;box-shadow:0 2px 10px #0003;gap:2px}}
+.photo{width:100%;height:180px;object-fit:cover;border-radius:14px;margin-top:10px;display:block}
 </style></head><body>
 <div id="map"></div>
 <div id="tools"><button id="login">👤 Anmelden</button><button id="dark" aria-label="Dark Mode">🌙</button><button id="me">◎ Standort</button><details><summary>🗺 Ebenen</summary><div id="layers"></div></details></div>
@@ -282,7 +283,7 @@ async function render(){
   if(s.fix){const buf=mins(arrive,at(s.fix));note=buf>=0?`<div class="sub">📌 ${esc(s.fix)}, ${buf} min Puffer</div>`:`<div class="warn">${-buf} min zu spät für ${esc(s.fix)}${(()=>{const j=p.stops.slice(0,i).findLastIndex(y=>!y.fix&&y.stay>=-buf);return j<0?"":`. Tipp: bei ${esc(p.stops[j].n)} ${-buf} min kürzen.`})()}</div>`;if(buf>0)t=at(s.fix)}
   t=plus(t,+s.stay||0);ends.push(t);
   const f=(a,label,type,val)=>`<label>${label} <input type="${type}" data-a="${a}" data-i="${i}" value="${esc(val)}"></label>`;
-  html+=`<li>${way}<div class="card"><div class="time">${hm(arrive)}</div><div class="grow"><div class="name" data-i="${i}">${i+1}. ${esc(s.n)}</div><div class="sub">${hm(arrive)} bis ${hm(t)} <span class="wx" data-w="${i}" data-t="${+arrive}"></span></div><div class="sub oh" data-o="${i}"></div>${note}<div class="row">${f("stay","Dauer (min)","number",+s.stay||0)}${f("fix","feste Zeit","time",s.fix||"")}${f("cost","Kosten €","number",s.cost||"")}</div></div><button class="mini trash" data-a="rm" data-i="${i}" title="Löschen">🗑</button></div></li>`;
+  html+=`<li>${way}<div class="card"><div class="time">${hm(arrive)}</div><div class="grow"><div class="name" data-i="${i}">${i+1}. ${esc(s.n)}</div><div class="sub">${hm(arrive)} bis ${hm(t)} <span class="wx" data-w="${i}" data-t="${+arrive}"></span></div><div class="sub oh" data-o="${i}"></div><div class="dz" data-o="${i}"></div>${note}<div class="row">${f("stay","Dauer (min)","number",+s.stay||0)}${f("fix","feste Zeit","time",s.fix||"")}${f("cost","Kosten €","number",s.cost||"")}</div></div><button class="mini trash" data-a="rm" data-i="${i}" title="Löschen">🗑</button></div></li>`;
  }
  $("line").innerHTML=html||"<li class='sub'>Noch leer. Such oben einen Ort oder tipp auf die Karte.</li>";
  times=ends;lines=segs;
@@ -290,7 +291,7 @@ async function render(){
  marks.forEach(m=>m.remove());
  marks=p.stops.map((s,i)=>pin(i+1,s,"#a83f31",()=>$("line").children[i]?.scrollIntoView({behavior:"smooth"}))).filter(Boolean);
  if(!render.fitted){render.fitted=true;fit(p.stops)}
- tick();summary();weather(my);openings(my);
+ tick();summary();weather(my);openings(my).then(()=>dzt(my));
 }
 const wxCache={};
 async function weather(my){
@@ -357,6 +358,22 @@ async function openings(my){
   }catch{}}
  if(my!==run)return;
  document.querySelectorAll(".oh").forEach(el=>{const t=ohCache[spot(plan().stops[el.dataset.o])];el.textContent=t?`🕒 ${de(t.opening_hours)}${t.charge?" · 💶 "+t.charge:t.fee==="yes"?" · 💶 kostet Eintritt":""} (laut OSM)`:""});
+}
+const DZT=window.CONFIG?.dzt,dztCache={};
+async function dzt(my){
+ if(!DZT)return;
+ for(const el of document.querySelectorAll(".dz")){
+  const p=plan().stops[el.dataset.o];if(my!==run||!p)return;if(p.station)continue;
+  const k=p.n+spot(p);
+  dztCache[k]||=fetch(DZT.replace(/\/$/,"")+"/?q="+encodeURIComponent(p.n)).then(r=>r.ok?r.json():[]).catch(()=>[]);
+  const hits=(await dztCache[k]).filter(x=>{const a=norm(p.n),b=norm(x.name);return km(p,x)<.3&&b.length>3&&a.length>3&&(a.includes(b)||b.includes(a))});
+  if(my!==run)return;
+  const img=hits.flatMap(x=>x.images).find(i=>i.url.startsWith("https://"));
+  const h=hits.flatMap(x=>x.hours)[0],today=new Date(plan().date+"T12:00").toLocaleDateString("en-US",{weekday:"long"});
+  const rule=hits.flatMap(x=>x.hours).find(y=>y.days.includes(today))||h;
+  const osmShown=el.previousElementSibling.textContent;
+  el.innerHTML=(rule&&!osmShown?`<div class="sub">🕒 ${rule.days.includes(today)?`${esc(rule.from)} – ${esc(rule.to)}`:"laut Eintrag an dem Tag nicht geöffnet"}${rule.note?" ("+esc(rule.note)+")":""} (laut DZT)</div>`:"")+(img?`<img class="photo" draggable="false" loading="lazy" alt="" src="${esc(img.url)}"><div class="sub" style="font-size:.75rem">© ${esc(img.credit||"siehe DZT-Eintrag")}</div>`:"");
+ }
 }
 const TABS={plan:["🗓","Plan"],discover:["🎉","Entdecken"],food:["🍽","Essen in der Nähe"],times:["🚆","Fahrplan"],weather:["🌦","Wetter"],coop:["👥","Zusammen"]};
 let tab="plan",tabRun=0;

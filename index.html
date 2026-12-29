@@ -231,7 +231,7 @@ function legHtml(it,a){
  }
  return h+(it.guess?'<div class="sub">⚠ Nur geschätzt, keine Fahrplandaten.</div>':"");
 }
-const key=o=>o.legs.find(l=>l.mode!=="WALK")?.scheduledStartTime||o.startTime;
+const key=o=>o.legs.filter(l=>l.mode!=="WALK").map(l=>[l.mode,l.routeShortName,l.scheduledStartTime,l.from?.name,l.to?.name].join("|")).join("/")||o.startTime;
 const ok=o=>!o.legs.some(l=>l.cancelled);
 function paintLines(){
  if(!ready)return;const now=Date.now(),out=[];
@@ -248,6 +248,7 @@ async function render(){
   if(i){
    const a=p.stops[i-1],list=await route(a,s,t);if(my!==run)return;
    const best=[...list].sort((x,y)=>ok(y)-ok(x)||new Date(x.endTime)-new Date(y.endTime))[0];
+   if(s.pick&&!s.pick.includes("|"))delete s.pick;
    const chosen=s.pick&&list.find(o=>key(o)===s.pick&&ok(o)),it=chosen||best,mode=s.mode||"transit";lists[i]={list,mode,key:key(it),it};
    const inner=(s.pick&&!chosen?'<div class="warn">Deine gewählte Verbindung geht nicht mehr. Das ist die beste Alternative.</div>':"")+(it.legs.some(l=>l.cancelled)?'<div class="warn">Ausfall! Keine Alternative gefunden.</div>':"")+legHtml(it,a);
    way=`<div class="way ${it.legs.every(l=>l.mode==="WALK")?"walk":""}">${inner}<button class="dots" data-a="menu" data-i="${i}" aria-label="Verbindung anpassen">⋮</button></div>`;
